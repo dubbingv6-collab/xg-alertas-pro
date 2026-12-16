@@ -40,14 +40,22 @@ def main():
         "https://sports.bzzoiro.com/api/v2/"
     )
 
+    # Canlı maç listesinin kontrol aralığı
     poll_interval = get_int_env(
         "POLL_INTERVAL",
         10
     )
 
+    # Sistemin toplam çalışma süresi
     run_duration = get_int_env(
         "RUN_DURATION",
         240
+    )
+
+    # xG olmayan maçların tekrar kontrol aralığı
+    xg_retry_interval = get_int_env(
+        "XG_RETRY_INTERVAL",
+        120
     )
 
     try:
@@ -69,12 +77,17 @@ def main():
 
     monitor = LiveMonitor(
         client,
-        poll_interval=poll_interval
+        poll_interval=poll_interval,
+        xg_retry_interval=xg_retry_interval
     )
 
     logger.info(
-        "xG alarm sistemi başladı. Kontrol: %s saniye, süre: %s saniye",
+        "xG alarm sistemi başladı. "
+        "Canlı maç kontrolü: %s saniye | "
+        "xG tekrar kontrolü: %s saniye | "
+        "Çalışma süresi: %s saniye",
         poll_interval,
+        xg_retry_interval,
         run_duration
     )
 
@@ -119,13 +132,17 @@ def main():
                 time.sleep(sleep_time)
 
     except KeyboardInterrupt:
-        logger.info("İzleme kullanıcı tarafından durduruldu.")
+        logger.info(
+            "İzleme kullanıcı tarafından durduruldu."
+        )
 
     finally:
         client.session.close()
         notifier.session.close()
 
-    logger.info("İzleme süresi tamamlandı.")
+    logger.info(
+        "İzleme süresi tamamlandı."
+    )
 
 
 if __name__ == "__main__":
