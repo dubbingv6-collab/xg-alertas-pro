@@ -24,6 +24,16 @@ def unwrap(data):
     return data if isinstance(data, dict) else {}
 
 
+def normalize_status(value):
+    return (
+        str(value or "")
+        .strip()
+        .lower()
+        .replace("-", "_")
+        .replace(" ", "_")
+    )
+
+
 def normalize_event(raw):
     if not isinstance(raw, dict):
         return None
@@ -36,6 +46,15 @@ def normalize_event(raw):
     away = raw.get("away") or {}
     score = raw.get("score") or {}
 
+    if not isinstance(home, dict):
+        home = {}
+
+    if not isinstance(away, dict):
+        away = {}
+
+    if not isinstance(score, dict):
+        score = {}
+
     return {
         "event_id": str(event_id),
         "home": home.get("name", "Home"),
@@ -43,8 +62,8 @@ def normalize_event(raw):
         "minute": get_integer(
             raw.get("current_minute", raw.get("minute"))
         ),
-        "period": str(raw.get("period") or "").lower(),
-        "status": str(raw.get("status") or "").lower(),
+        "period": normalize_status(raw.get("period")),
+        "status": normalize_status(raw.get("status")),
         "home_goals": get_integer(
             score.get("home", raw.get("home_score"))
         ),
@@ -59,9 +78,11 @@ def measured_xg(side):
         return None
 
     xg = side.get("xg")
+
     if not isinstance(xg, dict):
         return None
 
+    # Sadece sağlayıcının ölçülmüş olarak işaretlediği xG kabul edilir.
     if xg.get("estimated") is not False:
         return None
 
@@ -96,6 +117,7 @@ def normalize_shotmap(shotmap):
             continue
 
         key = (side, minute, player_id)
+
         if key in seen:
             continue
 
@@ -163,10 +185,20 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
         return None
 
     data = unwrap(raw_stats)
+
     stats = data.get("stats") or {}
+
+    if not isinstance(stats, dict):
+        stats = {}
 
     home = stats.get("home") or {}
     away = stats.get("away") or {}
+
+    if not isinstance(home, dict):
+        home = {}
+
+    if not isinstance(away, dict):
+        away = {}
 
     home_xg = measured_xg(home)
     away_xg = measured_xg(away)
@@ -177,8 +209,18 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
     )
 
     first_half = stats.get("first_half") or {}
+
+    if not isinstance(first_half, dict):
+        first_half = {}
+
     fh_home = first_half.get("home") or {}
     fh_away = first_half.get("away") or {}
+
+    if not isinstance(fh_home, dict):
+        fh_home = {}
+
+    if not isinstance(fh_away, dict):
+        fh_away = {}
 
     first_home_xg = measured_xg(fh_home)
     first_away_xg = measured_xg(fh_away)
@@ -194,8 +236,12 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
     incidents = extract_incidents(raw_incidents, data)
 
     red_card = None
+
     if incidents is not None:
-        red_card = any(is_red_card(item) for item in incidents)
+        red_card = any(
+            is_red_card(item)
+            for item in incidents
+        )
 
     momentum = data.get("momentum") or []
     xg_per_minute = data.get("xg_per_minute") or []
@@ -228,7 +274,7 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
             xg_per_minute if isinstance(xg_per_minute, list) else []
         ),
         shotmap=shotmap if isinstance(shotmap, list) else [],
-        status=event["status"]
+        status=normalize_status(event.get("status"))
     )
 
 
