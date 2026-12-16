@@ -6,6 +6,7 @@ import time
 from .api import BSDClient
 from .monitor import LiveMonitor
 from .telegram import TelegramNotifier
+from .tracker import ResultTracker
 
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,8 @@ def main():
         xg_retry_interval=xg_retry_interval
     )
 
+    tracker = ResultTracker()
+
     logger.info(
         "xG alarm sistemi başladı. "
         "Canlı maç kontrolü: %s saniye | "
@@ -89,11 +92,15 @@ def main():
         while time.monotonic() < end_time:
             started = time.monotonic()
 
-            alerts = monitor.run_once()
+            monitor.run_once()
+            alerts = monitor.engine.due_alerts()
 
             for alert in alerts:
                 try:
                     if notifier.send(alert):
+                        monitor.engine.mark_sent(alert)
+                        monitor.save_state()
+                        tracker.record(alert)
                         logger.info(
                             "Alarm gönderildi: %s",
                             alert.get(
@@ -111,6 +118,9 @@ def main():
                     logger.exception(
                         "Alarm gönderilirken beklenmeyen hata oluştu."
                     )
+
+            tracker.observe(monitor.last_events)
+            tracker.settle(client, monitor.last_events)
 
             elapsed = time.monotonic() - started
             remaining = end_time - time.monotonic()
