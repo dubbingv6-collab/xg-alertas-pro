@@ -50,6 +50,7 @@ class LiveMonitor:
 
         self.engine = AlertEngine(confirmations=2)
         self.xg_retry_at = {}
+        self.last_events = []
 
         loaded = self.engine.load_state(self.state_path)
 
@@ -297,6 +298,8 @@ class LiveMonitor:
             return []
 
     def run_once(self):
+        self.last_events = []
+
         try:
             events = self.get_live_events()
         except Exception:
@@ -305,6 +308,7 @@ class LiveMonitor:
             )
             return []
 
+        self.last_events = events
         alerts = []
         live_event_ids = set()
 
