@@ -3,141 +3,189 @@ from .models import MatchSnapshot
 
 
 def get_number(value):
-
     try:
         if value is None:
             return None
-
         return float(value)
-
     except (ValueError, TypeError):
         return None
 
 
 def get_integer(value):
-
     number = get_number(value)
-
     if number is None:
         return None
-
     return int(number)
 
 
-def normalize_live_event(raw):
+def unwrap(data):
+    if isinstance(data, dict) and isinstance(data.get("data"), dict):
+        return data["data"]
+    return data if isinstance(data, dict) else {}
 
+
+def normalize_event(raw):
     event_id = raw.get("id") or raw.get("event_id")
-
     if event_id is None:
         return None
 
     home = raw.get("home") or {}
     away = raw.get("away") or {}
-
     score = raw.get("score") or {}
 
     return {
         "event_id": str(event_id),
-
         "home": home.get("name", "Home"),
         "away": away.get("name", "Away"),
-
         "minute": get_integer(
-            raw.get("current_minute")
+            raw.get("current_minute", raw.get("minute"))
         ),
-
-        "period": str(
-            raw.get("period", "")
-        ).lower(),
-
+        "period": str(raw.get("period") or "").lower(),
+        "status": str(raw.get("status") or "").lower(),
         "home_goals": get_integer(
             score.get("home", raw.get("home_score"))
         ),
-
         "away_goals": get_integer(
             score.get("away", raw.get("away_score"))
         )
     }
 
 
-def normalize_stats(event, stats):
+def measured_xg(side):
+    if not isinstance(side, dict):
+        return None
 
-    data = stats.get("data", stats)
+    xg = side.get("xg")
+    if not isinstance(xg, dict):
+        return None
 
-    team_stats = data.get("stats", {})
+    if xg.get("estimated") is not False:
+        return None
 
-    home_stats = team_stats.get("home", {})
-    away_stats = team_stats.get("away", {})
+    return get_number(xg.get("actual"))
 
-    home_xg_data = home_stats.get("xg") or {}
-    away_xg_data = away_stats.get("xg") or {}
 
-    home_xg = None
-    away_xg = None
+def normalize_shotmap(shotmap):
+    counts = {
+        "home_sot": 0,
+        "away_sot": 0,
+        "home_shots": 0,
+        "away_shots": 0
+    }
 
-    home_measured = (
-        home_xg_data.get("estimated") is False
-    )
+    seen = set()
 
-    away_measured = (
-        away_xg_data.get("estimated") is False
-    )
+    for shot in shotmap or []:
+        if not isinstance(shot, dict):
+            continue
 
-    if home_measured:
-        home_xg = get_number(
-            home_xg_data.get("actual")
-        )
+        if shot.get("sit") == "shootout":
+            continue
 
-    if away_measured:
-        away_xg = get_number(
-            away_xg_data.get("actual")
-        )
+        side = shot.get("home")
+        minute = shot.get("min")
+        player_id = shot.get("player_id")
 
-    valid_xg = (
-        home_xg is not None
-        and away_xg is not None
-        and home_measured
-        and away_measured
-    )
+        if side is None:
+            continue
 
-    if None in (
-        event.get("minute"),
-        event.get("home_goals"),
-        event.get("away_goals")
+        key = (side, minute, player_id)
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+
+        prefix = "home" if side else "away"
+        counts[f"{prefix}_shots"] += 1
+
+        if shot.get("type") in ("goal", "save"):
+            counts[f"{prefix}_sot"] += 1
+
+    return counts
+
+
+def normalize_stats(event, raw_stats):
+    if event is None:
+        return None
+
+    if any(
+        event.get(key) is None
+        for key in ("minute", "home_goals", "away_goals")
     ):
         return None
 
+    data = unwrap(raw_stats)
+    stats = data.get("stats") or {}
+
+    home = stats.get("home") or {}
+    away = stats.get("away") or {}
+
+    home_xg = measured_xg(home)
+    away_xg = measured_xg(away)
+
+    xg_measured = (
+        home_xg is not None
+        and away_xg is not None
+    )
+
+    first_half = stats.get("first_half") or {}
+    fh_home = first_half.get("home") or {}
+    fh_away = first_half.get("away") or {}
+
+    first_home_xg = measured_xg(fh_home)
+    first_away_xg = measured_xg(fh_away)
+
+    first_half_xg_measured = (
+        first_home_xg is not None
+        and first_away_xg is not None
+    )
+
+    shotmap = data.get("shotmap") or []
+    shot_counts = normalize_shotmap(shotmap)
+
+    momentum = data.get("momentum") or []
+    xg_per_minute = data.get("xg_per_minute") or []
+
+    incidents = data.get("incidents") or []
+    red_card = any(
+        isinstance(item, dict)
+        and (
+            "red" in str(item.get("type", "")).lower()
+            or "red" in str(item.get("incident_type", "")).lower()
+        )
+        for item in incidents
+    )
+
     return MatchSnapshot(
-
         event_id=event["event_id"],
-
         home=event["home"],
         away=event["away"],
-
         minute=event["minute"],
         period=event["period"],
-
         home_goals=event["home_goals"],
         away_goals=event["away_goals"],
-
         home_xg=home_xg,
         away_xg=away_xg,
-
-        home_sot=get_integer(
-            home_stats.get("shots_on_target")
-        ),
-
-        away_sot=get_integer(
-            away_stats.get("shots_on_target")
-        ),
-
-        home_shots=get_integer(
-            home_stats.get("total_shots")
-        ),
-
-        away_shots=get_integer(
-            away_stats.get("total_shots")
-        ),
-
-        xg_measured=valid_xg
+        home_sot=shot_counts["home_sot"],
+        away_sot=shot_counts["away_sot"],
+        home_shots=shot_counts["home_shots"],
+        away_shots=shot_counts["away_shots"],
+        xg_measured=xg_measured,
+        red_card=red_card,
+        first_half_home_xg=first_home_xg,
+        first_half_away_xg=first_away_xg,
+        first_half_xg_measured=first_half_xg_measured,
+        first_half_home_sot=None,
+        first_half_away_sot=None,
+        first_half_home_shots=None,
+        first_half_away_shots=None,
+        momentum=momentum,
+        xg_per_minute=xg_per_minute,
+        shotmap=shotmap,
+        status=event["status"]
     )
+
+
+def normalize_live_event(raw):
+    return normalize_event(raw)
