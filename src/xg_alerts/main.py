@@ -37,7 +37,7 @@ def main():
 
     base_url = os.getenv(
         "BSD_API_BASE_URL",
-        "https://api.besoccerdata.com/api/v2/"
+        "https://sports.bzzoiro.com/api/v2/"
     )
 
     poll_interval = get_int_env(
@@ -91,7 +91,10 @@ def main():
                     if notifier.send(alert):
                         logger.info(
                             "Alarm gönderildi: %s",
-                            alert.get("market", alert.get("name", "Bilinmiyor"))
+                            alert.get(
+                                "market",
+                                alert.get("name", "Bilinmiyor")
+                            )
                         )
                     else:
                         logger.error(
