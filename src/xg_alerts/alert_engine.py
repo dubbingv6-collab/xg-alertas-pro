@@ -25,20 +25,27 @@ class AlertEngine:
             "red_card"
         )
 
-        return tuple(
+        values = [
             getattr(snapshot, field, None)
             for field in fields
-        )
+        ]
+
+        # Eksik veri varsa imza kontrolünü devre dışı bırak.
+        if any(value is None for value in values):
+            return None
+
+        return tuple(values)
 
     def process(self, snapshot):
         event_id = str(getattr(snapshot, "event_id", ""))
 
         signature = self.snapshot_signature(snapshot)
 
-        if self.last_signatures.get(event_id) == signature:
-            return []
+        if signature is not None:
+            if self.last_signatures.get(event_id) == signature:
+                return []
 
-        self.last_signatures[event_id] = signature
+            self.last_signatures[event_id] = signature
 
         alerts = evaluate_rules(snapshot)
 
