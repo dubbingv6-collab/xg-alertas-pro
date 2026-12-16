@@ -7,6 +7,19 @@ from .rules import evaluate_rules
 
 class AlertEngine:
 
+    TERMINAL_STATUSES = {
+        "finished",
+        "full_time",
+        "ft",
+        "ended",
+        "after_extra_time",
+        "after_penalties",
+        "cancelled",
+        "canceled",
+        "abandoned",
+        "postponed"
+    }
+
     def __init__(self, confirmations=2):
         self.confirmations = max(1, confirmations)
         self.pending = {}
@@ -30,24 +43,29 @@ class AlertEngine:
 
         required_fields = fields[:-1]
 
-        if any(
-            not hasattr(snapshot, field)
-            or getattr(snapshot, field) is None
-            for field in required_fields
-        ):
-            return None
+        for field in required_fields:
+            if not hasattr(snapshot, field):
+                return None
+            if getattr(snapshot, field) is None:
+                return None
 
-        values = [
+        return tuple(
             getattr(snapshot, field, None)
             for field in fields
-        ]
-
-        return tuple(values)
+        )
 
     def process(self, snapshot):
-        event_id = str(getattr(snapshot, "event_id", ""))
+        event_id = str(getattr(snapshot, "event_id", "") or "")
 
         if not event_id:
+            return []
+
+        status = str(
+            getattr(snapshot, "status", "") or ""
+        ).strip().lower().replace("-", "_").replace(" ", "_")
+
+        if status in self.TERMINAL_STATUSES:
+            self.reset_event(event_id)
             return []
 
         signature = self.snapshot_signature(snapshot)
@@ -60,11 +78,14 @@ class AlertEngine:
 
         alerts = evaluate_rules(snapshot)
 
-        current_matches = {
-            (event_id, alert["market"])
-            for alert in alerts
-        }
+        current_matches = set()
 
+        for alert in alerts:
+            market = alert.get("market")
+            if market:
+                current_matches.add((event_id, market))
+
+        # Artık oluşmayan alarm koşullarının sayaçlarını temizle.
         for key in list(self.pending):
             if key[0] == event_id and key not in current_matches:
                 del self.pending[key]
@@ -72,8 +93,14 @@ class AlertEngine:
         confirmed = []
 
         for alert in alerts:
-            key = (event_id, alert["market"])
+            market = alert.get("market")
 
+            if not market:
+                continue
+
+            key = (event_id, market)
+
+            # Daha önce gönderilmiş aynı alarmı tekrar gönderme.
             if key in self.sent:
                 continue
 
@@ -140,26 +167,48 @@ class AlertEngine:
             sent = set()
             signatures = {}
 
-            for item in state.get("pending", []):
-                event_id = str(item["event_id"])
-                market = str(item["market"])
-                count = int(item["count"])
+            raw_pending = state.get("pending", [])
+            raw_sent = state.get("sent", [])
+            raw_signatures = state.get("last_signatures", {})
 
-                if count > 0:
+            if not isinstance(raw_pending, list):
+                return False
+
+            if not isinstance(raw_sent, list):
+                return False
+
+            if not isinstance(raw_signatures, dict):
+                return False
+
+            for item in raw_pending:
+                if not isinstance(item, dict):
+                    continue
+
+                event_id = str(item.get("event_id") or "")
+                market = str(item.get("market") or "")
+
+                try:
+                    count = int(item.get("count", 0))
+                except (TypeError, ValueError):
+                    continue
+
+                if event_id and market and count > 0:
                     pending[(event_id, market)] = min(
                         count,
                         self.confirmations - 1
                     )
 
-            for item in state.get("sent", []):
-                sent.add((
-                    str(item["event_id"]),
-                    str(item["market"])
-                ))
+            for item in raw_sent:
+                if not isinstance(item, dict):
+                    continue
 
-            for event_id, signature in state.get(
-                "last_signatures", {}
-            ).items():
+                event_id = str(item.get("event_id") or "")
+                market = str(item.get("market") or "")
+
+                if event_id and market:
+                    sent.add((event_id, market))
+
+            for event_id, signature in raw_signatures.items():
                 if isinstance(signature, list):
                     signatures[str(event_id)] = tuple(signature)
 
@@ -184,9 +233,10 @@ class AlertEngine:
             if key[0] == event_id:
                 del self.pending[key]
 
-        for key in list(self.sent):
-            if key[0] == event_id:
-                self.sent.remove(key)
+        self.sent = {
+            key for key in self.sent
+            if key[0] != event_id
+        }
 
         self.last_signatures.pop(event_id, None)
 
