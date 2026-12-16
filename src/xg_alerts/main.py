@@ -40,29 +40,12 @@ def main():
         "https://sports.bzzoiro.com/api/v2/"
     )
 
-    # Canlı maç listesinin kontrol aralığı
-    poll_interval = get_int_env(
-        "POLL_INTERVAL",
-        10
-    )
-
-    # Sistemin toplam çalışma süresi
-    run_duration = get_int_env(
-        "RUN_DURATION",
-        240
-    )
-
-    # xG olmayan maçların tekrar kontrol aralığı
-    xg_retry_interval = get_int_env(
-        "XG_RETRY_INTERVAL",
-        120
-    )
+    poll_interval = get_int_env("POLL_INTERVAL", 10)
+    run_duration = get_int_env("RUN_DURATION", 240)
+    xg_retry_interval = get_int_env("XG_RETRY_INTERVAL", 120)
 
     try:
-        client = BSDClient(
-            api_token,
-            base_url
-        )
+        client = BSDClient(api_token, base_url)
 
         notifier = TelegramNotifier(
             telegram_token,
@@ -74,6 +57,15 @@ def main():
             "Gerekli yapılandırma eksik veya hatalı."
         )
         return
+
+    # Telegram testi yalnızca elle başlatılan çalıştırmada gönderilir.
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        logger.info("Telegram bağlantı testi başlatılıyor.")
+
+        if notifier.send_test():
+            logger.info("Telegram test mesajı başarıyla gönderildi.")
+        else:
+            logger.error("Telegram test mesajı gönderilemedi.")
 
     monitor = LiveMonitor(
         client,
@@ -132,17 +124,13 @@ def main():
                 time.sleep(sleep_time)
 
     except KeyboardInterrupt:
-        logger.info(
-            "İzleme kullanıcı tarafından durduruldu."
-        )
+        logger.info("İzleme kullanıcı tarafından durduruldu.")
 
     finally:
         client.session.close()
         notifier.session.close()
 
-    logger.info(
-        "İzleme süresi tamamlandı."
-    )
+    logger.info("İzleme süresi tamamlandı.")
 
 
 if __name__ == "__main__":
