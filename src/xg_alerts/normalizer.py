@@ -128,6 +128,10 @@ def is_red_card(incident):
     if not isinstance(incident, dict):
         return False
 
+    # VAR incelemesiyle iptal edilen kart sayılmaz.
+    if incident.get("rescinded") is True:
+        return False
+
     values = [
         incident.get("type"),
         incident.get("incident_type"),
@@ -248,4 +252,4 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
 
 def normalize_live_event(raw):
     return normalize_event(raw)
-        
+    
