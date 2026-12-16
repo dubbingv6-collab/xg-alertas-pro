@@ -8,9 +8,26 @@ from .monitor import LiveMonitor
 from .telegram import TelegramNotifier
 
 
+logger = logging.getLogger(__name__)
+
+
+def get_int_env(name, default, minimum=1):
+    value = os.getenv(name, str(default))
+
+    try:
+        return max(minimum, int(value))
+    except (ValueError, TypeError):
+        logger.warning(
+            "%s geçersiz. Varsayılan değer kullanılacak: %s",
+            name,
+            default
+        )
+        return max(minimum, default)
+
+
 def main():
     logging.basicConfig(
-        level=logging.INFO,
+        level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
 
@@ -23,46 +40,89 @@ def main():
         "https://api.besoccerdata.com/api/v2/"
     )
 
-    poll_interval = int(os.getenv("POLL_INTERVAL", "10"))
-    run_duration = int(os.getenv("RUN_DURATION", "240"))
-
-    client = BSDClient(api_token, base_url)
-    notifier = TelegramNotifier(
-        telegram_token,
-        telegram_chat_id
+    poll_interval = get_int_env(
+        "POLL_INTERVAL",
+        10
     )
+
+    run_duration = get_int_env(
+        "RUN_DURATION",
+        240
+    )
+
+    try:
+        client = BSDClient(
+            api_token,
+            base_url
+        )
+
+        notifier = TelegramNotifier(
+            telegram_token,
+            telegram_chat_id
+        )
+
+    except ValueError:
+        logger.exception(
+            "Gerekli yapılandırma eksik veya hatalı."
+        )
+        return
 
     monitor = LiveMonitor(
         client,
         poll_interval=poll_interval
     )
 
-    logging.info("xG alarm sistemi başladı.")
+    logger.info(
+        "xG alarm sistemi başladı. Kontrol: %s saniye, süre: %s saniye",
+        poll_interval,
+        run_duration
+    )
 
     end_time = time.monotonic() + run_duration
 
-    while time.monotonic() < end_time:
-        started = time.monotonic()
+    try:
+        while time.monotonic() < end_time:
+            started = time.monotonic()
 
-        alerts = monitor.run_once()
+            alerts = monitor.run_once()
 
-        for alert in alerts:
-            if notifier.send(alert):
-                logging.info(
-                    "Alarm gönderildi: %s",
-                    alert["market"]
-                )
+            for alert in alerts:
+                try:
+                    if notifier.send(alert):
+                        logger.info(
+                            "Alarm gönderildi: %s",
+                            alert.get("market", alert.get("name", "Bilinmiyor"))
+                        )
+                    else:
+                        logger.error(
+                            "Alarm gönderilemedi: %s",
+                            alert.get("market", "Bilinmiyor")
+                        )
 
-        elapsed = time.monotonic() - started
-        remaining = end_time - time.monotonic()
+                except Exception:
+                    logger.exception(
+                        "Alarm gönderilirken beklenmeyen hata oluştu."
+                    )
 
-        if remaining > 0:
-            time.sleep(min(
-                max(1, poll_interval - elapsed),
-                remaining
-            ))
+            elapsed = time.monotonic() - started
+            remaining = end_time - time.monotonic()
 
-    logging.info("İzleme süresi tamamlandı.")
+            sleep_time = min(
+                max(0, poll_interval - elapsed),
+                max(0, remaining)
+            )
+
+            if sleep_time > 0:
+                time.sleep(sleep_time)
+
+    except KeyboardInterrupt:
+        logger.info("İzleme kullanıcı tarafından durduruldu.")
+
+    finally:
+        client.session.close()
+        notifier.session.close()
+
+    logger.info("İzleme süresi tamamlandı.")
 
 
 if __name__ == "__main__":
