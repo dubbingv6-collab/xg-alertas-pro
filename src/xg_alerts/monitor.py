@@ -97,15 +97,44 @@ class LiveMonitor:
             return []
 
         try:
+            # Maç detayındaki has_xg alanını kontrol et.
+            try:
+                detail = self.client.event_detail(event_id)
+
+                if isinstance(detail, dict):
+                    detail_data = detail.get("data", detail)
+                else:
+                    detail_data = {}
+
+                has_xg = (
+                    detail_data.get("has_xg")
+                    if isinstance(detail_data, dict)
+                    else None
+                )
+
+                logger.info(
+                    "Maç %s API has_xg bilgisi: %s",
+                    event_id,
+                    has_xg
+                )
+
+            except Exception:
+                logger.warning(
+                    "Maç %s detay bilgisi alınamadı.",
+                    event_id
+                )
+                has_xg = None
+
             availability = check_availability(
                 self.client,
                 event_id
             )
 
             logger.info(
-                "Maç %s veri uygunluğu: %s",
+                "Maç %s veri uygunluğu: %s | has_xg: %s",
                 event_id,
-                availability["reason"]
+                availability["reason"],
+                has_xg
             )
 
             if not availability["available"]:
@@ -204,7 +233,6 @@ class LiveMonitor:
 
         while True:
             started = time.monotonic()
-
             alerts = self.run_once()
 
             for alert in alerts:
