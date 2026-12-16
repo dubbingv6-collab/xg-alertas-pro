@@ -10,10 +10,13 @@ concurrency:
   group: xg-live-alerts
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   live-alerts:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Repository kodunu al
@@ -23,6 +26,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
       - name: Bağımlılıkları yükle
         run: |
@@ -36,5 +40,6 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           POLL_INTERVAL: "10"
           RUN_DURATION: "240"
+          LOG_LEVEL: "INFO"
         run: |
           PYTHONPATH=src python -m xg_alerts
