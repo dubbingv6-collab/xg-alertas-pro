@@ -7,7 +7,6 @@ from typing import Optional, List, Dict, Any
 class MatchSnapshot:
 
     event_id: str
-
     home: str
     away: str
 
@@ -28,9 +27,11 @@ class MatchSnapshot:
 
     xg_measured: bool
 
-    red_card: bool = False
+    # True: kırmızı kart var
+    # False: kırmızı kart yok
+    # None: bilgi bilinmiyor
+    red_card: Optional[bool] = None
 
-    # İlk yarı verileri
     first_half_home_xg: Optional[float] = None
     first_half_away_xg: Optional[float] = None
     first_half_xg_measured: bool = False
@@ -41,7 +42,6 @@ class MatchSnapshot:
     first_half_home_shots: Optional[int] = None
     first_half_away_shots: Optional[int] = None
 
-    # Destekleyici veriler
     momentum: List[Dict[str, Any]] = field(default_factory=list)
     xg_per_minute: List[Dict[str, Any]] = field(default_factory=list)
     shotmap: List[Dict[str, Any]] = field(default_factory=list)
