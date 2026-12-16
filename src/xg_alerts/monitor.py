@@ -82,7 +82,7 @@ class LiveMonitor:
             event["minute"]
         )
 
-        if event["status"] != "live":
+        if event["status"] not in ("live", "inprogress", "in_progress"):
             logger.info(
                 "Maç %s atlandı: canlı durum bilgisi uygun değil.",
                 event_id
