@@ -1,0 +1,108 @@
+
+import logging
+import time
+
+from .api import BSDClient
+from .availability import check_availability
+from .normalizer import normalize_event, normalize_stats
+from .alert_engine import AlertEngine
+
+
+logger = logging.getLogger(__name__)
+
+
+class LiveMonitor:
+
+    def __init__(self, client, poll_interval=10):
+        self.client = client
+        self.poll_interval = poll_interval
+        self.engine = AlertEngine(confirmations=2)
+
+    def get_live_events(self):
+        result = self.client.live_events()
+
+        if isinstance(result, dict):
+            events = result.get("data", result)
+            if isinstance(events, dict):
+                events = events.get("events", [])
+
+            if isinstance(events, list):
+                return events
+
+        if isinstance(result, list):
+            return result
+
+        return []
+
+    def process_event(self, raw_event):
+        event = normalize_event(raw_event)
+
+        if event is None:
+            return []
+
+        if event["status"] != "live":
+            return []
+
+        if event["minute"] is None:
+            return []
+
+        try:
+            availability = check_availability(
+                self.client,
+                event["event_id"]
+            )
+
+            if not availability["available"]:
+                logger.debug(
+                    "Maç %s: gerekli veriler mevcut değil: %s",
+                    event["event_id"],
+                    availability["reason"]
+                )
+                return []
+
+            stats = self.client.event_stats(event["event_id"])
+
+            snapshot = normalize_stats(event, stats)
+
+            if snapshot is None or not snapshot.xg_measured:
+                return []
+
+            return self.engine.process(snapshot)
+
+        except Exception:
+            logger.exception(
+                "Maç işlenemedi: %s",
+                event["event_id"]
+            )
+            return []
+
+    def run_once(self):
+        try:
+            events = self.get_live_events()
+        except Exception:
+            logger.exception("Canlı maç listesi alınamadı.")
+            return []
+
+        alerts = []
+
+        for raw_event in events:
+            if not isinstance(raw_event, dict):
+                continue
+
+            alerts.extend(self.process_event(raw_event))
+
+        return alerts
+
+    def run_forever(self):
+        logger.info("Canlı maç izleme başladı.")
+
+        while True:
+            started = time.monotonic()
+
+            alerts = self.run_once()
+
+            for alert in alerts:
+                logger.info("ALARM: %s", alert)
+
+            elapsed = time.monotonic() - started
+            time.sleep(max(1, self.poll_interval - elapsed))
