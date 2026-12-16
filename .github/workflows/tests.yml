@@ -21,9 +21,8 @@ jobs:
           python-version: "3.11"
 
       - name: Bağımlılıkları yükle
-        run: |
-          pip install -r requirements.txt
+        run: pip install -r requirements.txt
 
-      - name: Testleri paket olarak çalıştır
+      - name: Testleri çalıştır
         run: |
-          PYTHONPATH=src python -m unittest discover -s src -t . -p "test_*.py" -v
+          PYTHONPATH=src python -m unittest discover -s src/xg_alerts -t src -p "test_*.py" -v
