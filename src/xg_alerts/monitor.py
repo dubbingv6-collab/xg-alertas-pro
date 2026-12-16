@@ -16,12 +16,18 @@ class LiveMonitor:
         self,
         client,
         poll_interval=10,
-        state_path="data/alert_state.json"
+        state_path="data/alert_state.json",
+        xg_retry_interval=120
     ):
         self.client = client
         self.poll_interval = max(1, poll_interval)
         self.state_path = state_path
+        self.xg_retry_interval = max(10, xg_retry_interval)
+
         self.engine = AlertEngine(confirmations=2)
+
+        # xG olmayan maçların tekrar kontrol zamanları
+        self.xg_retry_at = {}
 
         loaded = self.engine.load_state(self.state_path)
 
@@ -82,7 +88,13 @@ class LiveMonitor:
             event["minute"]
         )
 
-        if event["status"] not in ("live", "inprogress", "in_progress"):
+        if event["status"] not in (
+            "live",
+            "inprogress",
+            "in_progress"
+        ):
+            self.xg_retry_at.pop(event_id, None)
+
             logger.info(
                 "Maç %s atlandı: canlı durum bilgisi uygun değil.",
                 event_id
@@ -96,8 +108,17 @@ class LiveMonitor:
             )
             return []
 
+        now = time.monotonic()
+
+        # xG bulunmayan maçın kontrol zamanı gelmediyse
+        # API'ye tekrar istek gönderme.
+        next_check = self.xg_retry_at.get(event_id)
+
+        if next_check is not None and now < next_check:
+            return []
+
         try:
-            # Maç detayındaki has_xg alanını kontrol et.
+            # Maç detayını al
             try:
                 detail = self.client.event_detail(event_id)
 
@@ -125,6 +146,7 @@ class LiveMonitor:
                 )
                 has_xg = None
 
+            # xG ve diğer veri uygunluklarını kontrol et
             availability = check_availability(
                 self.client,
                 event_id
@@ -138,7 +160,20 @@ class LiveMonitor:
             )
 
             if not availability["available"]:
+                self.xg_retry_at[event_id] = (
+                    time.monotonic() + self.xg_retry_interval
+                )
+
+                logger.info(
+                    "Maç %s: xG/veri henüz uygun değil. "
+                    "%s saniye sonra tekrar kontrol edilecek.",
+                    event_id,
+                    self.xg_retry_interval
+                )
                 return []
+
+            # Veri uygun bulundu. Sık takip moduna geç.
+            self.xg_retry_at.pop(event_id, None)
 
             stats = self.client.event_stats(event_id)
 
@@ -159,18 +194,34 @@ class LiveMonitor:
             )
 
             if snapshot is None:
+                self.xg_retry_at[event_id] = (
+                    time.monotonic() + self.xg_retry_interval
+                )
+
                 logger.warning(
-                    "Maç %s: istatistikler okunamadı.",
+                    "Maç %s: istatistikler okunamadı. "
+                    "120 saniye sonra tekrar denenecek.",
                     event_id
                 )
                 return []
 
             if not snapshot.xg_measured:
+                self.xg_retry_at[event_id] = (
+                    time.monotonic() + self.xg_retry_interval
+                )
+
                 logger.info(
-                    "Maç %s: ölçülmüş xG henüz mevcut değil.",
+                    "Maç %s: ölçülmüş xG henüz mevcut değil. "
+                    "120 saniye sonra tekrar kontrol edilecek.",
                     event_id
                 )
                 return []
+
+            logger.info(
+                "Maç %s ölçülmüş xG verisine sahip. "
+                "Sık takip başladı.",
+                event_id
+            )
 
             logger.info(
                 "Maç %s xG: Ev sahibi %.2f | Deplasman %.2f",
@@ -198,8 +249,13 @@ class LiveMonitor:
             return alerts
 
         except Exception:
+            # Geçici API hatalarında da sürekli sorgu yapma.
+            self.xg_retry_at[event_id] = (
+                time.monotonic() + self.xg_retry_interval
+            )
+
             logger.exception(
-                "Maç işlenemedi: %s",
+                "Maç işlenemedi: %s. Daha sonra tekrar denenecek.",
                 event_id
             )
             return []
@@ -214,21 +270,39 @@ class LiveMonitor:
             return []
 
         alerts = []
+        live_event_ids = set()
 
         for raw_event in events:
             if not isinstance(raw_event, dict):
                 continue
 
+            event = normalize_event(raw_event)
+
+            if event is None:
+                continue
+
+            if event["event_id"] is not None:
+                live_event_ids.add(event["event_id"])
+
             alerts.extend(
                 self.process_event(raw_event)
             )
+
+        # Artık canlı listede bulunmayan maçların
+        # tekrar kontrol zamanlarını temizle.
+        for event_id in list(self.xg_retry_at):
+            if event_id not in live_event_ids:
+                self.xg_retry_at.pop(event_id, None)
 
         return alerts
 
     def run_forever(self):
         logger.info(
-            "Canlı maç izleme başladı. Kontrol aralığı: %s saniye",
-            self.poll_interval
+            "Canlı maç izleme başladı. "
+            "Normal kontrol: %s saniye | "
+            "xG olmayan maçların kontrolü: %s saniye",
+            self.poll_interval,
+            self.xg_retry_interval
         )
 
         while True:
@@ -239,6 +313,7 @@ class LiveMonitor:
                 logger.info("ALARM: %s", alert)
 
             elapsed = time.monotonic() - started
+
             sleep_time = max(
                 0,
                 self.poll_interval - elapsed
