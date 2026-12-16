@@ -1,3 +1,4 @@
+
 from .models import MatchSnapshot
 
 
@@ -32,6 +33,7 @@ def normalize_live_event(raw):
 
     home = raw.get("home") or {}
     away = raw.get("away") or {}
+
     score = raw.get("score") or {}
 
     return {
@@ -62,24 +64,41 @@ def normalize_stats(event, stats):
 
     data = stats.get("data", stats)
 
-    estimated = bool(
-        data.get("xg_estimated", False)
-        or data.get("estimated", False)
+    team_stats = data.get("stats", {})
+
+    home_stats = team_stats.get("home", {})
+    away_stats = team_stats.get("away", {})
+
+    home_xg_data = home_stats.get("xg") or {}
+    away_xg_data = away_stats.get("xg") or {}
+
+    home_xg = None
+    away_xg = None
+
+    home_measured = (
+        home_xg_data.get("estimated") is False
     )
 
-    measured = (
-        data.get("xg_measured") is True
-        or data.get("is_measured") is True
+    away_measured = (
+        away_xg_data.get("estimated") is False
     )
 
-    valid_xg = measured and not estimated
+    if home_measured:
+        home_xg = get_number(
+            home_xg_data.get("actual")
+        )
 
-    if valid_xg:
-        home_xg = get_number(data.get("home_xg"))
-        away_xg = get_number(data.get("away_xg"))
-    else:
-        home_xg = None
-        away_xg = None
+    if away_measured:
+        away_xg = get_number(
+            away_xg_data.get("actual")
+        )
+
+    valid_xg = (
+        home_xg is not None
+        and away_xg is not None
+        and home_measured
+        and away_measured
+    )
 
     if None in (
         event.get("minute"),
@@ -105,20 +124,20 @@ def normalize_stats(event, stats):
         away_xg=away_xg,
 
         home_sot=get_integer(
-            data.get("home_sot")
+            home_stats.get("shots_on_target")
         ),
 
         away_sot=get_integer(
-            data.get("away_sot")
+            away_stats.get("shots_on_target")
         ),
 
         home_shots=get_integer(
-            data.get("home_shots")
+            home_stats.get("total_shots")
         ),
 
         away_shots=get_integer(
-            data.get("away_shots")
+            away_stats.get("total_shots")
         ),
 
         xg_measured=valid_xg
-  )
+    )
