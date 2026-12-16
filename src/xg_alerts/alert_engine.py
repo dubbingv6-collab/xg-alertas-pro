@@ -1,4 +1,7 @@
 
+import json
+import os
+
 from .rules import evaluate_rules
 
 
@@ -25,19 +28,27 @@ class AlertEngine:
             "red_card"
         )
 
+        required_fields = fields[:-1]
+
+        if any(
+            not hasattr(snapshot, field)
+            or getattr(snapshot, field) is None
+            for field in required_fields
+        ):
+            return None
+
         values = [
             getattr(snapshot, field, None)
             for field in fields
         ]
 
-        # Eksik veri varsa imza kontrolünü devre dışı bırak.
-        if any(value is None for value in values):
-            return None
-
         return tuple(values)
 
     def process(self, snapshot):
         event_id = str(getattr(snapshot, "event_id", ""))
+
+        if not event_id:
+            return []
 
         signature = self.snapshot_signature(snapshot)
 
@@ -74,6 +85,97 @@ class AlertEngine:
                 del self.pending[key]
 
         return confirmed
+
+    def save_state(self, file_path):
+        state = {
+            "version": 1,
+            "pending": [
+                {
+                    "event_id": event_id,
+                    "market": market,
+                    "count": count
+                }
+                for (event_id, market), count in self.pending.items()
+            ],
+            "sent": [
+                {
+                    "event_id": event_id,
+                    "market": market
+                }
+                for event_id, market in self.sent
+            ],
+            "last_signatures": {
+                event_id: list(signature)
+                for event_id, signature in self.last_signatures.items()
+            }
+        }
+
+        directory = os.path.dirname(file_path)
+
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+
+        temporary_path = file_path + ".tmp"
+
+        with open(temporary_path, "w", encoding="utf-8") as file:
+            json.dump(state, file, ensure_ascii=False)
+
+        os.replace(temporary_path, file_path)
+
+    def load_state(self, file_path):
+        if not os.path.exists(file_path):
+            return False
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as file:
+                state = json.load(file)
+
+            if not isinstance(state, dict):
+                return False
+
+            if state.get("version") != 1:
+                return False
+
+            pending = {}
+            sent = set()
+            signatures = {}
+
+            for item in state.get("pending", []):
+                event_id = str(item["event_id"])
+                market = str(item["market"])
+                count = int(item["count"])
+
+                if count > 0:
+                    pending[(event_id, market)] = min(
+                        count,
+                        self.confirmations - 1
+                    )
+
+            for item in state.get("sent", []):
+                sent.add((
+                    str(item["event_id"]),
+                    str(item["market"])
+                ))
+
+            for event_id, signature in state.get(
+                "last_signatures", {}
+            ).items():
+                if isinstance(signature, list):
+                    signatures[str(event_id)] = tuple(signature)
+
+            self.pending = pending
+            self.sent = sent
+            self.last_signatures = signatures
+
+            return True
+
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError
+        ):
+            return False
 
     def reset_event(self, event_id):
         event_id = str(event_id)
