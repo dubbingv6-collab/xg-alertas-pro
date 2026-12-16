@@ -45,8 +45,8 @@ def normalize_event(raw):
 
     return {
         "event_id": str(event_id),
-        "home": home.get("name") or "Home",
-        "away": away.get("name") or "Away",
+        "home": raw.get("home_team") or home.get("name") or "Home",
+        "away": raw.get("away_team") or away.get("name") or "Away",
         "minute": get_integer(
             raw.get("current_minute", raw.get("minute"))
         ),
@@ -248,3 +248,4 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
 
 def normalize_live_event(raw):
     return normalize_event(raw)
+        
