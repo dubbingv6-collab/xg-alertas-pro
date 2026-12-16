@@ -1,5 +1,6 @@
 
 import logging
+import os
 import time
 
 from .availability import check_availability
@@ -12,10 +13,29 @@ logger = logging.getLogger(__name__)
 
 class LiveMonitor:
 
-    def __init__(self, client, poll_interval=10):
+    def __init__(
+        self,
+        client,
+        poll_interval=10,
+        state_path="data/alert_state.json"
+    ):
         self.client = client
         self.poll_interval = max(1, poll_interval)
+        self.state_path = state_path
         self.engine = AlertEngine(confirmations=2)
+
+        loaded = self.engine.load_state(self.state_path)
+
+        if loaded:
+            logger.info("Önceki alarm hafızası yüklendi.")
+        else:
+            logger.info("Yeni alarm hafızası oluşturulacak.")
+
+    def save_state(self):
+        try:
+            self.engine.save_state(self.state_path)
+        except (OSError, TypeError, ValueError):
+            logger.exception("Alarm hafızası kaydedilemedi.")
 
     def get_live_events(self):
         result = self.client.live_events()
@@ -80,13 +100,15 @@ class LiveMonitor:
                 raw_incidents=incidents
             )
 
-            if snapshot is None:
+            if snapshot is None or not snapshot.xg_measured:
                 return []
 
-            if not snapshot.xg_measured:
-                return []
+            alerts = self.engine.process(snapshot)
 
-            return self.engine.process(snapshot)
+            # İmza ve bekleyen doğrulama sayacı da kaydedilir.
+            self.save_state()
+
+            return alerts
 
         except Exception:
             logger.exception(
@@ -132,8 +154,9 @@ class LiveMonitor:
 
             elapsed = time.monotonic() - started
             sleep_time = max(
-                1,
+                0,
                 self.poll_interval - elapsed
             )
 
-            time.sleep(sleep_time)
+            if sleep_time > 0:
+                time.sleep(sleep_time)
