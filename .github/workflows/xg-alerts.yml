@@ -1,11 +1,10 @@
-
 name: xG Live Alerts
 
 on:
   workflow_dispatch:
 
   schedule:
-    - cron: "3/5 * * * *"
+    - cron: "*/5 * * * *"
 
 concurrency:
   group: xg-live-alerts
@@ -67,4 +66,3 @@ jobs:
           path: data/alert_log.json
           if-no-files-found: ignore
           overwrite: true
-          
