@@ -3,8 +3,10 @@ name: xG Live Alerts
 
 on:
   workflow_dispatch:
+
   schedule:
-  - cron: "3/5 * * * *"
+    - cron: "3/5 * * * *"
+
 concurrency:
   group: xg-live-alerts
   cancel-in-progress: false
@@ -54,7 +56,8 @@ jobs:
 
       - name: Alarm başarı raporu
         if: always()
-        run: PYTHONPATH=src python -m xg_alerts.report
+        run: |
+          PYTHONPATH=src python -m xg_alerts.report
 
       - name: Alarm kayıtlarını sakla
         if: always()
