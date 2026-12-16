@@ -1,15 +1,14 @@
-import os
-from dotenv import load_dotenv
 
+import os
+import json
+from dotenv import load_dotenv
 from .api import BSDClient
 
 
 def main():
-
     load_dotenv()
 
     token = os.getenv("BSD_API_TOKEN")
-
     base_url = os.getenv(
         "BSD_API_BASE",
         "https://sports.bzzoiro.com/api/v2"
@@ -22,10 +21,15 @@ def main():
     result = client.live_events()
 
     print("Bağlantı başarılı!")
-    print("API yanıtı:")
+    print("API yanıtının tamamı:")
 
-    print(result)
+    print(json.dumps(
+        result,
+        indent=2,
+        ensure_ascii=False
+    ))
 
 
 if __name__ == "__main__":
     main()
+    
