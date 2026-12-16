@@ -262,29 +262,23 @@ def evaluate_rules(snapshot):
         and sot is not None
         and snapshot.red_card is False
     ):
-        low_xg_side = None
+        # Yalnızca henüz gol atamamış taraflara bakılır.
+        sides = (
+            ("home", hg, snapshot.home_xg, snapshot.home_sot),
+            ("away", ag, snapshot.away_xg, snapshot.away_sot),
+        )
 
-        if (
-            snapshot.home_xg is not None
-            and snapshot.home_xg <= 0.40
-            and snapshot.home_sot is not None
-            and snapshot.home_sot <= 1
-        ):
-            low_xg_side = "home"
+        for side, side_goals, side_xg, side_sot in sides:
+            momentum = signals[f"{side}_momentum_15"]
 
-        if (
-            snapshot.away_xg is not None
-            and snapshot.away_xg <= 0.40
-            and snapshot.away_sot is not None
-            and snapshot.away_sot <= 1
-        ):
-            low_xg_side = "away"
-
-        if low_xg_side:
-            momentum = signals[f"{low_xg_side}_momentum_15"]
-
-            if momentum is not None and momentum <= 0:
+            if (
+                side_goals == 0
+                and side_xg is not None and side_xg <= 0.40
+                and side_sot is not None and side_sot <= 1
+                and momentum is not None and momentum <= 0
+            ):
                 add("BTTS_NO", "KG Yok")
+                break
 
     # 5. Maç sonucu 1
     if (
