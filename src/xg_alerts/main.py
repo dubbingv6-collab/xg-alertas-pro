@@ -1,6 +1,7 @@
 
 import logging
 import os
+import time
 
 from .api import BSDClient
 from .monitor import LiveMonitor
@@ -22,48 +23,46 @@ def main():
         "https://api.besoccerdata.com/api/v2/"
     )
 
-    poll_interval = int(
-        os.getenv("POLL_INTERVAL", "10")
-    )
+    poll_interval = int(os.getenv("POLL_INTERVAL", "10"))
+    run_duration = int(os.getenv("RUN_DURATION", "240"))
 
-    client = BSDClient(
-        token=api_token,
-        base_url=base_url
-    )
-
+    client = BSDClient(api_token, base_url)
     notifier = TelegramNotifier(
-        bot_token=telegram_token,
-        chat_id=telegram_chat_id
+        telegram_token,
+        telegram_chat_id
     )
 
     monitor = LiveMonitor(
-        client=client,
+        client,
         poll_interval=poll_interval
     )
 
-    logging.info("xG alarm sistemi başlatılıyor.")
+    logging.info("xG alarm sistemi başladı.")
 
-    while True:
+    end_time = time.monotonic() + run_duration
+
+    while time.monotonic() < end_time:
+        started = time.monotonic()
+
         alerts = monitor.run_once()
 
-        if alerts:
-            results = notifier.send_many(alerts)
+        for alert in alerts:
+            if notifier.send(alert):
+                logging.info(
+                    "Alarm gönderildi: %s",
+                    alert["market"]
+                )
 
-            for alert, success in zip(alerts, results):
-                if success:
-                    logging.info(
-                        "Telegram alarmı gönderildi: %s | %s",
-                        alert["home"],
-                        alert["market"]
-                    )
-                else:
-                    logging.error(
-                        "Telegram alarmı gönderilemedi: %s",
-                        alert["market"]
-                    )
+        elapsed = time.monotonic() - started
+        remaining = end_time - time.monotonic()
 
-        import time
-        time.sleep(poll_interval)
+        if remaining > 0:
+            time.sleep(min(
+                max(1, poll_interval - elapsed),
+                remaining
+            ))
+
+    logging.info("İzleme süresi tamamlandı.")
 
 
 if __name__ == "__main__":
