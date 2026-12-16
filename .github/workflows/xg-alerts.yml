@@ -36,7 +36,7 @@ jobs:
       - name: Önceki alarm hafızasını yükle
         uses: actions/cache@v4
         with:
-          path: data/alert_state.json
+          path: data
           key: xg-alert-state-${{ github.run_id }}
           restore-keys: |
             xg-alert-state-
@@ -52,3 +52,16 @@ jobs:
           LOG_LEVEL: "INFO"
         run: |
           PYTHONPATH=src python -m xg_alerts
+
+      - name: Alarm başarı raporu
+        if: always()
+        run: PYTHONPATH=src python -m xg_alerts.report
+
+      - name: Alarm kayıtlarını sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: alarm-kayitlari
+          path: data/alert_log.json
+          if-no-files-found: ignore
+          overwrite: true
