@@ -30,6 +30,7 @@ class LiveMonitor:
             logger.info("Önceki alarm hafızası yüklendi.")
         else:
             logger.info("Yeni alarm hafızası oluşturulacak.")
+            self.save_state()
 
     def save_state(self):
         try:
@@ -47,17 +48,29 @@ class LiveMonitor:
                 events = events.get("events", [])
 
             if isinstance(events, list):
+                logger.info(
+                    "API canlı maç listesi: %s maç bulundu.",
+                    len(events)
+                )
                 return events
 
         if isinstance(result, list):
+            logger.info(
+                "API canlı maç listesi: %s maç bulundu.",
+                len(result)
+            )
             return result
 
+        logger.warning(
+            "API canlı maç listesi beklenen formatta değil."
+        )
         return []
 
     def process_event(self, raw_event):
         event = normalize_event(raw_event)
 
         if event is None:
+            logger.warning("Bir maçın verisi okunamadı.")
             return []
 
         if event["status"] != "live":
@@ -101,11 +114,14 @@ class LiveMonitor:
             )
 
             if snapshot is None or not snapshot.xg_measured:
+                logger.debug(
+                    "Maç %s: ölçülmüş xG verisi henüz mevcut değil.",
+                    event_id
+                )
                 return []
 
             alerts = self.engine.process(snapshot)
 
-            # İmza ve bekleyen doğrulama sayacı da kaydedilir.
             self.save_state()
 
             return alerts
