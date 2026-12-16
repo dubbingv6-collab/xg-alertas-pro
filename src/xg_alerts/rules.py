@@ -3,14 +3,14 @@ from .signals import get_signals
 
 
 def first_half_period(snapshot):
-    return snapshot.period in {
-        "1h", "first_half", "first half", "1", "first"
+    return str(snapshot.period or "").strip().lower().replace(" ", "_") in {
+        "1h", "first_half", "1", "first"
     }
 
 
 def second_half_period(snapshot):
-    return snapshot.period in {
-        "2h", "second_half", "second half", "2", "second"
+    return str(snapshot.period or "").strip().lower().replace(" ", "_") in {
+        "2h", "second_half", "2", "second"
     }
 
 
@@ -32,6 +32,7 @@ def first_half_shot_counts(snapshot):
             continue
 
         minute = shot.get("min")
+
         if not isinstance(minute, (int, float)) or minute > 45:
             continue
 
@@ -39,12 +40,15 @@ def first_half_shot_counts(snapshot):
             continue
 
         side = shot.get("home")
+
         if side is None:
             continue
 
         key = (side, minute, shot.get("player_id"))
+
         if key in seen:
             continue
+
         seen.add(key)
 
         counts["shots"] += 1
@@ -61,7 +65,7 @@ def first_half_shot_counts(snapshot):
 def high_quality_chances(snapshot):
     count = 0
 
-    for shot in snapshot.shotmap:
+    for shot in snapshot.shotmap or []:
         if not isinstance(shot, dict):
             continue
 
@@ -72,6 +76,7 @@ def high_quality_chances(snapshot):
             continue
 
         xg = shot.get("xg")
+
         if isinstance(xg, (int, float)) and xg >= 0.15:
             count += 1
 
@@ -81,7 +86,13 @@ def high_quality_chances(snapshot):
 def evaluate_rules(snapshot):
     alerts = []
 
-    status = str(snapshot.status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    status = (
+        str(snapshot.status or "")
+        .strip()
+        .lower()
+        .replace("-", "_")
+        .replace(" ", "_")
+    )
 
     live_statuses = {
         "live",
@@ -102,10 +113,36 @@ def evaluate_rules(snapshot):
     if snapshot.minute is None:
         return alerts
 
-    if snapshot.period in ("ht", "halftime", "half_time"):
+    if snapshot.home_goals is None or snapshot.away_goals is None:
+        return alerts
+
+    period = str(snapshot.period or "").strip().lower().replace(" ", "_")
+
+    if period in ("ht", "halftime", "half_time"):
         return alerts
 
     signals = get_signals(snapshot)
+
+    if not isinstance(signals, dict):
+        return alerts
+
+    required_signal_keys = (
+        "total_xg",
+        "total_sot",
+        "total_shots",
+        "xg_diff",
+        "sot_diff",
+        "home_momentum_5",
+        "away_momentum_5",
+        "home_momentum_10",
+        "away_momentum_10",
+        "home_momentum_15",
+        "away_momentum_15",
+        "xg_increase_15"
+    )
+
+    if any(key not in signals for key in required_signal_keys):
+        return alerts
 
     minute = snapshot.minute
     hg = snapshot.home_goals
@@ -146,6 +183,8 @@ def evaluate_rules(snapshot):
         and fh_counts is not None
         and fh_counts["sot"] >= 2
         and fh_counts["shots"] >= 7
+        and snapshot.first_half_home_xg is not None
+        and snapshot.first_half_away_xg is not None
         and (
             snapshot.first_half_home_xg >= 0.35
             or snapshot.first_half_away_xg >= 0.35
@@ -173,6 +212,8 @@ def evaluate_rules(snapshot):
         and fh_counts["sot"] >= 4
         and fh_counts["shots"] >= 8
         and quality >= 2
+        and snapshot.first_half_home_xg is not None
+        and snapshot.first_half_away_xg is not None
         and max(
             snapshot.first_half_home_xg,
             snapshot.first_half_away_xg
@@ -241,6 +282,7 @@ def evaluate_rules(snapshot):
 
         if low_xg_side:
             momentum = signals[f"{low_xg_side}_momentum_15"]
+
             if momentum is not None and momentum <= 0:
                 add("BTTS_NO", "KG Yok")
 
@@ -356,6 +398,8 @@ def evaluate_rules(snapshot):
         and fh_xg <= (1.10 if minute > 38 else 0.85)
         and fh_counts is not None
         and fh_counts["sot"] <= 2
+        and snapshot.first_half_home_xg is not None
+        and snapshot.first_half_away_xg is not None
         and abs(
             snapshot.first_half_home_xg
             - snapshot.first_half_away_xg
