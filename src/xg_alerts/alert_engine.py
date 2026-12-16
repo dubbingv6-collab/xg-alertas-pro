@@ -11,25 +11,30 @@ class AlertEngine:
         self.last_signatures = {}
 
     def snapshot_signature(self, snapshot):
-        return (
-            snapshot.minute,
-            snapshot.period,
-            snapshot.home_goals,
-            snapshot.away_goals,
-            snapshot.home_xg,
-            snapshot.away_xg,
-            snapshot.home_sot,
-            snapshot.away_sot,
-            snapshot.home_shots,
-            snapshot.away_shots,
-            snapshot.red_card
+        fields = (
+            "minute",
+            "period",
+            "home_goals",
+            "away_goals",
+            "home_xg",
+            "away_xg",
+            "home_sot",
+            "away_sot",
+            "home_shots",
+            "away_shots",
+            "red_card"
+        )
+
+        return tuple(
+            getattr(snapshot, field, None)
+            for field in fields
         )
 
     def process(self, snapshot):
-        event_id = str(snapshot.event_id)
+        event_id = str(getattr(snapshot, "event_id", ""))
+
         signature = self.snapshot_signature(snapshot)
 
-        # Aynı veri tekrar geldiyse onay sayısını artırma.
         if self.last_signatures.get(event_id) == signature:
             return []
 
@@ -42,7 +47,6 @@ class AlertEngine:
             for alert in alerts
         }
 
-        # Koşulu kaybolan bekleyen alarmları sıfırla.
         for key in list(self.pending):
             if key[0] == event_id and key not in current_matches:
                 del self.pending[key]
