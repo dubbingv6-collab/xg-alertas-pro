@@ -12,6 +12,30 @@ logger = logging.getLogger(__name__)
 
 class LiveMonitor:
 
+    TERMINAL_STATUSES = {
+        "finished",
+        "full_time",
+        "ft",
+        "ended",
+        "after_extra_time",
+        "after_penalties",
+        "cancelled",
+        "canceled",
+        "abandoned"
+    }
+
+    LIVE_STATUSES = {
+        "live",
+        "inprogress",
+        "in_progress",
+        "1h",
+        "2h",
+        "first",
+        "second",
+        "first_half",
+        "second_half"
+    }
+
     def __init__(
         self,
         client,
@@ -34,6 +58,16 @@ class LiveMonitor:
         else:
             logger.info("Yeni alarm hafızası oluşturulacak.")
             self.save_state()
+
+    @staticmethod
+    def normalize_status(status):
+        return (
+            str(status or "")
+            .strip()
+            .lower()
+            .replace("-", "_")
+            .replace(" ", "_")
+        )
 
     def save_state(self):
         try:
@@ -76,23 +110,8 @@ class LiveMonitor:
             logger.warning("Bir maçın verisi okunamadı.")
             return []
 
-        event_id = event["event_id"]
-
-        status = str(
-            event.get("status") or ""
-        ).strip().lower().replace("-", "_").replace(" ", "_")
-
-        live_statuses = {
-            "live",
-            "inprogress",
-            "in_progress",
-            "1h",
-            "2h",
-            "first",
-            "second",
-            "first_half",
-            "second_half"
-        }
+        event_id = str(event["event_id"])
+        status = self.normalize_status(event["status"])
 
         logger.info(
             "Maç kontrol ediliyor: %s - %s | Durum: %s | Dakika: %s",
@@ -102,13 +121,24 @@ class LiveMonitor:
             event["minute"]
         )
 
-        if status not in live_statuses:
+        # Maç bittiyse o maça ait eski alarm hafızasını temizle.
+        if status in self.TERMINAL_STATUSES:
+            self.engine.reset_event(event_id)
+            self.xg_retry_at.pop(event_id, None)
+            self.save_state()
+
+            logger.info(
+                "Maç %s tamamlandı. Eski alarm kayıtları temizlendi.",
+                event_id
+            )
+            return []
+
+        if status not in self.LIVE_STATUSES:
             self.xg_retry_at.pop(event_id, None)
 
             logger.info(
-                "Maç %s atlandı: canlı durum bilgisi uygun değil (%s).",
-                event_id,
-                status
+                "Maç %s atlandı: canlı durum bilgisi uygun değil.",
+                event_id
             )
             return []
 
@@ -126,6 +156,7 @@ class LiveMonitor:
             return []
 
         try:
+            # Maç detayını al.
             try:
                 detail = self.client.event_detail(event_id)
 
@@ -153,33 +184,33 @@ class LiveMonitor:
                 )
                 has_xg = None
 
+            # Veri uygunluğunu kontrol et.
             availability = check_availability(
                 self.client,
                 event_id
             )
 
-            if not isinstance(availability, dict):
-                availability = {"available": False, "reason": "Invalid response"}
-
             logger.info(
                 "Maç %s veri uygunluğu: %s | has_xg: %s",
                 event_id,
-                availability.get("reason", "Bilinmiyor"),
+                availability["reason"],
                 has_xg
             )
 
-            if not availability.get("available", False):
+            if not availability["available"]:
                 self.xg_retry_at[event_id] = (
                     time.monotonic() + self.xg_retry_interval
                 )
 
                 logger.info(
-                    "Maç %s: xG/veri henüz uygun değil. "
+                    "Maç %s: gerekli veriler henüz uygun değil. "
                     "%s saniye sonra tekrar kontrol edilecek.",
                     event_id,
                     self.xg_retry_interval
                 )
                 return []
+
+            self.xg_retry_at.pop(event_id, None)
 
             stats = self.client.event_stats(event_id)
 
@@ -225,10 +256,8 @@ class LiveMonitor:
                 )
                 return []
 
-            self.xg_retry_at.pop(event_id, None)
-
             logger.info(
-                "Maç %s ölçülmüş xG verisine sahip. Sık takip başladı.",
+                "Maç %s ölçülmüş xG verisine sahip.",
                 event_id
             )
 
@@ -271,7 +300,9 @@ class LiveMonitor:
         try:
             events = self.get_live_events()
         except Exception:
-            logger.exception("Canlı maç listesi alınamadı.")
+            logger.exception(
+                "Canlı maç listesi alınamadı."
+            )
             return []
 
         alerts = []
@@ -286,9 +317,25 @@ class LiveMonitor:
             if event is None:
                 continue
 
-            live_event_ids.add(event["event_id"])
-            alerts.extend(self.process_event(raw_event))
+            event_id = event.get("event_id")
 
+            if event_id is not None:
+                event_id = str(event_id)
+
+                status = self.normalize_status(
+                    event.get("status")
+                )
+
+                if status in self.LIVE_STATUSES:
+                    live_event_ids.add(event_id)
+
+            alerts.extend(
+                self.process_event(raw_event)
+            )
+
+        # Canlı listeden kaybolan maçların tekrar kontrol
+        # zamanlarını temizle. Alarm geçmişini silme:
+        # API maçı geçici olarak listeden çıkarmış olabilir.
         for event_id in list(self.xg_retry_at):
             if event_id not in live_event_ids:
                 self.xg_retry_at.pop(event_id, None)
@@ -312,7 +359,11 @@ class LiveMonitor:
                 logger.info("ALARM: %s", alert)
 
             elapsed = time.monotonic() - started
-            sleep_time = max(0, self.poll_interval - elapsed)
+
+            sleep_time = max(
+                0,
+                self.poll_interval - elapsed
+            )
 
             if sleep_time > 0:
                 time.sleep(sleep_time)
