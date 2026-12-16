@@ -36,7 +36,9 @@ def xg_increase(snapshot, last_minutes=15):
     if not rows or snapshot.minute is None:
         return None
 
-    valid_rows = []
+    cutoff = snapshot.minute - last_minutes
+
+    recent = []
 
     for row in rows:
         if not isinstance(row, dict):
@@ -47,57 +49,42 @@ def xg_increase(snapshot, last_minutes=15):
         if not isinstance(minute, (int, float)):
             continue
 
-        if minute > snapshot.minute:
-            continue
+        if cutoff < minute <= snapshot.minute:
+            recent.append(row)
 
-        if row.get("estimated") is not False:
-            continue
-
-        home = row.get("cum_home")
-        away = row.get("cum_away")
-
-        if not isinstance(home, (int, float)):
-            continue
-
-        if not isinstance(away, (int, float)):
-            continue
-
-        valid_rows.append(row)
-
-    if len(valid_rows) < 2:
+    if len(recent) < 2:
         return None
 
-    valid_rows.sort(key=lambda row: row["m"])
-
-    cutoff = snapshot.minute - last_minutes
-
-    before = [
-        row for row in valid_rows
-        if row["m"] <= cutoff
-    ]
-
-    after = [
-        row for row in valid_rows
-        if row["m"] <= snapshot.minute
-    ]
-
-    if not before or not after:
+    # Son 15 dakikada tahmini veri varsa hesaplama yapma.
+    if any(row.get("estimated") is not False for row in recent):
         return None
 
-    start = before[-1]
-    end = after[-1]
+    recent.sort(key=lambda row: row["m"])
 
-    start_total = (
-        float(start["cum_home"])
-        + float(start["cum_away"])
+    first = recent[0]
+    last = recent[-1]
+
+    values = [
+        first.get("cum_home"),
+        first.get("cum_away"),
+        last.get("cum_home"),
+        last.get("cum_away")
+    ]
+
+    if any(value is None for value in values):
+        return None
+
+    start = (
+        float(first["cum_home"])
+        + float(first["cum_away"])
     )
 
-    end_total = (
-        float(end["cum_home"])
-        + float(end["cum_away"])
+    end = (
+        float(last["cum_home"])
+        + float(last["cum_away"])
     )
 
-    increase = end_total - start_total
+    increase = end - start
 
     if increase < 0:
         return None
