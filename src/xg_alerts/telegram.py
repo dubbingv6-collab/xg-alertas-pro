@@ -18,47 +18,67 @@ class TelegramNotifier:
         self.url = (
             f"https://api.telegram.org/bot{bot_token}/sendMessage"
         )
+
         self.chat_id = chat_id
-        self.timeout = timeout
+        self.timeout = max(1, float(timeout))
         self.session = requests.Session()
 
     def format_message(self, alert):
-        return (
+        message = (
             "⚽ xG ALARMI\n\n"
-            f"🏟 {alert['home']} - {alert['away']}\n"
-            f"📊 Piyasa: {alert['name']}\n"
-            f"⏱ Dakika: {alert['minute']}\n"
-            f"🔢 Skor: {alert['score']}\n\n"
-            "📌 Kural koşulları iki kontrolde doğrulandı.\n"
+            f"🏟 {alert.get('home', 'Bilinmiyor')} - "
+            f"{alert.get('away', 'Bilinmiyor')}\n"
+            f"📊 Piyasa: {alert.get('name', 'Bilinmiyor')}\n"
+            f"⏱ Dakika: {alert.get('minute', '-')}\n"
+            f"🔢 Skor: {alert.get('score', '-')}\n\n"
+            "📌 Kural koşulları iki farklı veri kontrolünde doğrulandı.\n"
             "⚠️ İstatistiksel sinyal; bahis garantisi değildir."
         )
 
+        # Telegram mesaj sınırının altında tut.
+        if len(message) > 4000:
+            message = message[:3990] + "..."
+
+        return message
+
     def send(self, alert):
-        message = self.format_message(alert)
-
-        payload = {
-            "chat_id": self.chat_id,
-            "text": message
-        }
-
         try:
+            message = self.format_message(alert)
+
+            payload = {
+                "chat_id": self.chat_id,
+                "text": message
+            }
+
             response = self.session.post(
                 self.url,
                 json=payload,
                 timeout=self.timeout
             )
+
             response.raise_for_status()
 
             result = response.json()
 
-            if not result.get("ok"):
-                logger.error("Telegram API mesajı kabul etmedi: %s", result)
+            if not isinstance(result, dict):
+                logger.error(
+                    "Telegram API geçersiz yanıt döndürdü."
+                )
+                return False
+
+            if result.get("ok") is not True:
+                logger.error(
+                    "Telegram API mesajı kabul etmedi: %s",
+                    result.get("description", "Bilinmeyen hata")
+                )
                 return False
 
             return True
 
-        except (requests.RequestException, ValueError):
-            logger.exception("Telegram mesajı gönderilemedi.")
+        except (requests.RequestException, ValueError, TypeError):
+            logger.exception(
+                "Telegram mesajı gönderilemedi."
+            )
             return False
 
     def send_many(self, alerts):
