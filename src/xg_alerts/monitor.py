@@ -14,7 +14,7 @@ class LiveMonitor:
 
     def __init__(self, client, poll_interval=10):
         self.client = client
-        self.poll_interval = poll_interval
+        self.poll_interval = max(1, poll_interval)
         self.engine = AlertEngine(confirmations=2)
 
     def get_live_events(self):
@@ -64,8 +64,15 @@ class LiveMonitor:
 
             stats = self.client.event_stats(event_id)
 
-            # Kırmızı kart bilgisi alınamazsa güvenli tarafta kal.
-            incidents = self.client.event_incidents(event_id)
+            incidents = None
+
+            try:
+                incidents = self.client.event_incidents(event_id)
+            except Exception:
+                logger.warning(
+                    "Maç %s: kırmızı kart bilgisi alınamadı.",
+                    event_id
+                )
 
             snapshot = normalize_stats(
                 event,
@@ -73,7 +80,10 @@ class LiveMonitor:
                 raw_incidents=incidents
             )
 
-            if snapshot is None or not snapshot.xg_measured:
+            if snapshot is None:
+                return []
+
+            if not snapshot.xg_measured:
                 return []
 
             return self.engine.process(snapshot)
@@ -89,7 +99,9 @@ class LiveMonitor:
         try:
             events = self.get_live_events()
         except Exception:
-            logger.exception("Canlı maç listesi alınamadı.")
+            logger.exception(
+                "Canlı maç listesi alınamadı."
+            )
             return []
 
         alerts = []
@@ -98,19 +110,30 @@ class LiveMonitor:
             if not isinstance(raw_event, dict):
                 continue
 
-            alerts.extend(self.process_event(raw_event))
+            alerts.extend(
+                self.process_event(raw_event)
+            )
 
         return alerts
 
     def run_forever(self):
-        logger.info("Canlı maç izleme başladı.")
+        logger.info(
+            "Canlı maç izleme başladı. Kontrol aralığı: %s saniye",
+            self.poll_interval
+        )
 
         while True:
             started = time.monotonic()
+
             alerts = self.run_once()
 
             for alert in alerts:
                 logger.info("ALARM: %s", alert)
 
             elapsed = time.monotonic() - started
-            time.sleep(max(1, self.poll_interval - elapsed))
+            sleep_time = max(
+                1,
+                self.poll_interval - elapsed
+            )
+
+            time.sleep(sleep_time)
