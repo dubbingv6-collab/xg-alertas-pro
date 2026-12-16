@@ -1,0 +1,29 @@
+
+name: Python Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Bağımlılıkları yükle
+        run: |
+          pip install -r requirements.txt
+
+      - name: Testleri çalıştır
+        run: |
+          PYTHONPATH=src python -m unittest discover -s src/xg_alerts -p "test_*.py" -v
