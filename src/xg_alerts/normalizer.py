@@ -96,7 +96,6 @@ def normalize_shotmap(shotmap):
             continue
 
         key = (side, minute, player_id)
-
         if key in seen:
             continue
 
@@ -109,6 +108,23 @@ def normalize_shotmap(shotmap):
             counts[f"{prefix}_sot"] += 1
 
     return counts if seen else None
+
+
+def extract_incidents(raw_incidents, stats_data):
+    if raw_incidents is not None:
+        data = unwrap(raw_incidents)
+    else:
+        data = stats_data
+
+    incidents = data.get("incidents")
+
+    if isinstance(incidents, dict):
+        incidents = incidents.get("incidents")
+
+    if not isinstance(incidents, list):
+        return None
+
+    return incidents
 
 
 def is_red_card(incident):
@@ -175,20 +191,14 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
     shotmap = data.get("shotmap")
     shot_counts = normalize_shotmap(shotmap)
 
+    incidents = extract_incidents(raw_incidents, data)
+
+    red_card = None
+    if incidents is not None:
+        red_card = any(is_red_card(item) for item in incidents)
+
     momentum = data.get("momentum") or []
     xg_per_minute = data.get("xg_per_minute") or []
-
-    incidents = raw_incidents
-    if incidents is None:
-        incidents = data.get("incidents") or []
-
-    if isinstance(incidents, dict):
-        incidents = incidents.get("incidents", [])
-
-    red_card = any(
-        is_red_card(item)
-        for item in incidents
-    ) if isinstance(incidents, list) else False
 
     return MatchSnapshot(
         event_id=event["event_id"],
@@ -200,18 +210,10 @@ def normalize_stats(event, raw_stats, raw_incidents=None):
         away_goals=event["away_goals"],
         home_xg=home_xg,
         away_xg=away_xg,
-        home_sot=(
-            shot_counts["home_sot"] if shot_counts else None
-        ),
-        away_sot=(
-            shot_counts["away_sot"] if shot_counts else None
-        ),
-        home_shots=(
-            shot_counts["home_shots"] if shot_counts else None
-        ),
-        away_shots=(
-            shot_counts["away_shots"] if shot_counts else None
-        ),
+        home_sot=shot_counts["home_sot"] if shot_counts else None,
+        away_sot=shot_counts["away_sot"] if shot_counts else None,
+        home_shots=shot_counts["home_shots"] if shot_counts else None,
+        away_shots=shot_counts["away_shots"] if shot_counts else None,
         xg_measured=xg_measured,
         red_card=red_card,
         first_half_home_xg=first_home_xg,
