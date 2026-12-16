@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "*/5 * * * *"
 
+concurrency:
+  group: xg-live-alerts
+  cancel-in-progress: false
+
 jobs:
   live-alerts:
     runs-on: ubuntu-latest
@@ -31,5 +35,6 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           POLL_INTERVAL: "10"
+          RUN_DURATION: "240"
         run: |
           PYTHONPATH=src python -m xg_alerts
