@@ -38,6 +38,7 @@ def xg_increase(snapshot, last_minutes=15):
 
     cutoff = snapshot.minute - last_minutes
 
+    before = []
     recent = []
 
     for row in rows:
@@ -49,42 +50,51 @@ def xg_increase(snapshot, last_minutes=15):
         if not isinstance(minute, (int, float)):
             continue
 
-        if cutoff < minute <= snapshot.minute:
+        if minute > snapshot.minute:
+            continue
+
+        if minute <= cutoff:
+            before.append(row)
+        else:
             recent.append(row)
 
-    if len(recent) < 2:
+    if not before or not recent:
         return None
 
     # Son 15 dakikada tahmini veri varsa hesaplama yapma.
     if any(row.get("estimated") is not False for row in recent):
         return None
 
+    before.sort(key=lambda row: row["m"])
     recent.sort(key=lambda row: row["m"])
 
-    first = recent[0]
-    last = recent[-1]
+    start = before[-1]
+    end = recent[-1]
+
+    if start.get("estimated") is not False:
+        return None
 
     values = [
-        first.get("cum_home"),
-        first.get("cum_away"),
-        last.get("cum_home"),
-        last.get("cum_away")
+        start.get("cum_home"),
+        start.get("cum_away"),
+        end.get("cum_home"),
+        end.get("cum_away")
     ]
 
     if any(value is None for value in values):
         return None
 
-    start = (
-        float(first["cum_home"])
-        + float(first["cum_away"])
+    start_total = (
+        float(start["cum_home"])
+        + float(start["cum_away"])
     )
 
-    end = (
-        float(last["cum_home"])
-        + float(last["cum_away"])
+    end_total = (
+        float(end["cum_home"])
+        + float(end["cum_away"])
     )
 
-    increase = end - start
+    increase = end_total - start_total
 
     if increase < 0:
         return None
