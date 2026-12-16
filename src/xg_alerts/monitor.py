@@ -2,7 +2,6 @@
 import logging
 import time
 
-from .api import BSDClient
 from .availability import check_availability
 from .normalizer import normalize_event, normalize_stats
 from .alert_engine import AlertEngine
@@ -23,6 +22,7 @@ class LiveMonitor:
 
         if isinstance(result, dict):
             events = result.get("data", result)
+
             if isinstance(events, dict):
                 events = events.get("events", [])
 
@@ -46,23 +46,32 @@ class LiveMonitor:
         if event["minute"] is None:
             return []
 
+        event_id = event["event_id"]
+
         try:
             availability = check_availability(
                 self.client,
-                event["event_id"]
+                event_id
             )
 
             if not availability["available"]:
                 logger.debug(
                     "Maç %s: gerekli veriler mevcut değil: %s",
-                    event["event_id"],
+                    event_id,
                     availability["reason"]
                 )
                 return []
 
-            stats = self.client.event_stats(event["event_id"])
+            stats = self.client.event_stats(event_id)
 
-            snapshot = normalize_stats(event, stats)
+            # Kırmızı kart bilgisi alınamazsa güvenli tarafta kal.
+            incidents = self.client.event_incidents(event_id)
+
+            snapshot = normalize_stats(
+                event,
+                stats,
+                raw_incidents=incidents
+            )
 
             if snapshot is None or not snapshot.xg_measured:
                 return []
@@ -72,7 +81,7 @@ class LiveMonitor:
         except Exception:
             logger.exception(
                 "Maç işlenemedi: %s",
-                event["event_id"]
+                event_id
             )
             return []
 
@@ -98,7 +107,6 @@ class LiveMonitor:
 
         while True:
             started = time.monotonic()
-
             alerts = self.run_once()
 
             for alert in alerts:
