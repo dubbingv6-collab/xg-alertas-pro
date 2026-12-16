@@ -1,6 +1,7 @@
 
 import json
 import os
+import time
 
 from .rules import evaluate_rules
 
@@ -25,6 +26,24 @@ class AlertEngine:
         self.pending = {}
         self.sent = set()
         self.last_signatures = {}
+        # Doğrulanmış ama henüz Telegram'a ulaşmamış alarmlar.
+        self.outbox = {}
+
+    def due_alerts(self, max_age=180):
+        """Gönderilmeyi bekleyen alarmlar. Bayatlayanlar atılır."""
+        now = time.time()
+
+        for key, item in list(self.outbox.items()):
+            if now - item["created"] > max_age:
+                del self.outbox[key]
+
+        return [item["alert"] for item in self.outbox.values()]
+
+    def mark_sent(self, alert):
+        self.outbox.pop(
+            (str(alert.get("event_id")), alert.get("market")),
+            None
+        )
 
     def snapshot_signature(self, snapshot):
         fields = (
@@ -109,6 +128,10 @@ class AlertEngine:
             if self.pending[key] >= self.confirmations:
                 confirmed.append(alert)
                 self.sent.add(key)
+                self.outbox[key] = {
+                    "alert": alert,
+                    "created": time.time()
+                }
                 del self.pending[key]
 
         return confirmed
@@ -116,6 +139,7 @@ class AlertEngine:
     def save_state(self, file_path):
         state = {
             "version": 1,
+            "outbox": list(self.outbox.values()),
             "pending": [
                 {
                     "event_id": event_id,
@@ -215,6 +239,13 @@ class AlertEngine:
             self.pending = pending
             self.sent = sent
             self.last_signatures = signatures
+            self.outbox = {
+                (
+                    str(item["alert"]["event_id"]),
+                    item["alert"]["market"]
+                ): item
+                for item in state.get("outbox", [])
+            }
 
             return True
 
@@ -244,3 +275,4 @@ class AlertEngine:
         self.pending.clear()
         self.sent.clear()
         self.last_signatures.clear()
+        self.outbox.clear()
