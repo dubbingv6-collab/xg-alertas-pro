@@ -1,6 +1,5 @@
 
 import logging
-import os
 import time
 
 from .availability import check_availability
@@ -73,13 +72,29 @@ class LiveMonitor:
             logger.warning("Bir maçın verisi okunamadı.")
             return []
 
+        event_id = event["event_id"]
+
+        logger.info(
+            "Maç kontrol ediliyor: %s - %s | Durum: %s | Dakika: %s",
+            event["home"],
+            event["away"],
+            event["status"],
+            event["minute"]
+        )
+
         if event["status"] != "live":
+            logger.info(
+                "Maç %s atlandı: canlı durum bilgisi uygun değil.",
+                event_id
+            )
             return []
 
         if event["minute"] is None:
+            logger.info(
+                "Maç %s atlandı: dakika bilgisi yok.",
+                event_id
+            )
             return []
-
-        event_id = event["event_id"]
 
         try:
             availability = check_availability(
@@ -87,12 +102,13 @@ class LiveMonitor:
                 event_id
             )
 
+            logger.info(
+                "Maç %s veri uygunluğu: %s",
+                event_id,
+                availability["reason"]
+            )
+
             if not availability["available"]:
-                logger.debug(
-                    "Maç %s: gerekli veriler mevcut değil: %s",
-                    event_id,
-                    availability["reason"]
-                )
                 return []
 
             stats = self.client.event_stats(event_id)
@@ -113,16 +129,42 @@ class LiveMonitor:
                 raw_incidents=incidents
             )
 
-            if snapshot is None or not snapshot.xg_measured:
-                logger.debug(
-                    "Maç %s: ölçülmüş xG verisi henüz mevcut değil.",
+            if snapshot is None:
+                logger.warning(
+                    "Maç %s: istatistikler okunamadı.",
                     event_id
                 )
                 return []
 
+            if not snapshot.xg_measured:
+                logger.info(
+                    "Maç %s: ölçülmüş xG henüz mevcut değil.",
+                    event_id
+                )
+                return []
+
+            logger.info(
+                "Maç %s xG: Ev sahibi %.2f | Deplasman %.2f",
+                event_id,
+                snapshot.home_xg,
+                snapshot.away_xg
+            )
+
             alerts = self.engine.process(snapshot)
 
             self.save_state()
+
+            if alerts:
+                logger.info(
+                    "Maç %s için %s alarm doğrulandı.",
+                    event_id,
+                    len(alerts)
+                )
+            else:
+                logger.info(
+                    "Maç %s: alarm koşulları henüz oluşmadı.",
+                    event_id
+                )
 
             return alerts
 
