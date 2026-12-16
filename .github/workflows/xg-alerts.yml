@@ -4,8 +4,7 @@ name: xG Live Alerts
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/5 * * * *"
-
+  - cron: "3/5 * * * *"
 concurrency:
   group: xg-live-alerts
   cancel-in-progress: false
