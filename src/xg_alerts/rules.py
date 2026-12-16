@@ -81,7 +81,22 @@ def high_quality_chances(snapshot):
 def evaluate_rules(snapshot):
     alerts = []
 
-    if snapshot.status not in ("live", ""):
+    status = str(snapshot.status or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+    live_statuses = {
+        "live",
+        "inprogress",
+        "in_progress",
+        "1h",
+        "2h",
+        "first_half",
+        "second_half",
+        "first",
+        "second",
+        ""
+    }
+
+    if status not in live_statuses:
         return alerts
 
     if snapshot.minute is None:
@@ -234,6 +249,7 @@ def evaluate_rules(snapshot):
         25 <= minute <= 80
         and snapshot.xg_measured
         and diff is not None and diff >= 0.35
+        and snapshot.home_xg is not None
         and snapshot.home_xg >= 0.60
         and sot is not None
         and signals["sot_diff"] is not None
@@ -268,6 +284,7 @@ def evaluate_rules(snapshot):
         25 <= minute <= 80
         and snapshot.xg_measured
         and diff is not None and diff <= -0.35
+        and snapshot.away_xg is not None
         and snapshot.away_xg >= 0.60
         and sot is not None
         and signals["sot_diff"] is not None
