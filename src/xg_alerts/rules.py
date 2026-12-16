@@ -15,10 +15,17 @@ def second_half_period(snapshot):
 
 
 def first_half_shot_counts(snapshot):
-    home_sot = 0
-    away_sot = 0
-    home_shots = 0
-    away_shots = 0
+    if not snapshot.shotmap:
+        return None
+
+    counts = {
+        "sot": 0,
+        "shots": 0,
+        "home_sot": 0,
+        "away_sot": 0
+    }
+
+    seen = set()
 
     for shot in snapshot.shotmap:
         if not isinstance(shot, dict):
@@ -35,23 +42,20 @@ def first_half_shot_counts(snapshot):
         if side is None:
             continue
 
-        if side:
-            home_shots += 1
-        else:
-            away_shots += 1
+        key = (side, minute, shot.get("player_id"))
+        if key in seen:
+            continue
+        seen.add(key)
+
+        counts["shots"] += 1
+
+        prefix = "home" if side else "away"
 
         if shot.get("type") in ("goal", "save"):
-            if side:
-                home_sot += 1
-            else:
-                away_sot += 1
+            counts["sot"] += 1
+            counts[f"{prefix}_sot"] += 1
 
-    return {
-        "sot": home_sot + away_sot,
-        "shots": home_shots + away_shots,
-        "home_sot": home_sot,
-        "away_sot": away_sot
-    }
+    return counts if seen else None
 
 
 def high_quality_chances(snapshot):
@@ -124,6 +128,7 @@ def evaluate_rules(snapshot):
         and hg == 0 and ag == 0
         and snapshot.first_half_xg_measured
         and fh_xg is not None and fh_xg >= 0.65
+        and fh_counts is not None
         and fh_counts["sot"] >= 2
         and fh_counts["shots"] >= 7
         and (
@@ -149,6 +154,7 @@ def evaluate_rules(snapshot):
         and snapshot.first_half_xg_measured
         and fh_xg is not None
         and fh_xg >= (1.45 if minute >= 30 else 1.25)
+        and fh_counts is not None
         and fh_counts["sot"] >= 4
         and fh_counts["shots"] >= 8
         and quality >= 2
@@ -157,9 +163,8 @@ def evaluate_rules(snapshot):
             snapshot.first_half_away_xg
         ) >= 0.60
         and (
-            signals["home_momentum_5"] or 0
-        ) + (
-            signals["away_momentum_5"] or 0
+            (signals["home_momentum_5"] or 0)
+            + (signals["away_momentum_5"] or 0)
         ) > 0
     ):
         add("HT_OVER_1_5", "İY 1.5 Üst")
@@ -179,9 +184,8 @@ def evaluate_rules(snapshot):
         blank_momentum = signals["away_momentum_15"]
 
     if (
-        second_half or first_half
-    ) and (
-        25 <= minute <= 75
+        (second_half or first_half)
+        and 25 <= minute <= 75
         and (hg, ag) in ((0, 0), (1, 0), (0, 1))
         and snapshot.xg_measured
         and xg is not None and xg >= 1.30
@@ -200,7 +204,7 @@ def evaluate_rules(snapshot):
         and snapshot.xg_measured
         and xg is not None and xg <= 1.20
         and sot is not None
-        and not snapshot.red_card
+        and snapshot.red_card is False
     ):
         low_xg_side = None
 
@@ -249,7 +253,7 @@ def evaluate_rules(snapshot):
         and xg <= (1.20 if minute > 75 else 1.50)
         and sot is not None and sot <= 5
         and diff is not None and abs(diff) <= 0.45
-        and not snapshot.red_card
+        and snapshot.red_card is False
         and signals["home_momentum_15"] is not None
         and signals["away_momentum_15"] is not None
         and abs(
@@ -303,7 +307,7 @@ def evaluate_rules(snapshot):
         and sot is not None and sot <= 4
         and signals["xg_increase_15"] is not None
         and signals["xg_increase_15"] <= 0.25
-        and not snapshot.red_card
+        and snapshot.red_card is False
     ):
         add("FT_UNDER_2_5", "MS 2.5 Alt")
 
@@ -316,9 +320,10 @@ def evaluate_rules(snapshot):
         and snapshot.first_half_home_xg is not None
         and snapshot.first_half_away_xg is not None
         and snapshot.first_half_home_xg
-            - snapshot.first_half_away_xg >= (
-                0.50 if minute >= 30 and hg == ag else 0.35
-            )
+        - snapshot.first_half_away_xg >= (
+            0.50 if minute >= 30 and hg == ag else 0.35
+        )
+        and fh_counts is not None
         and fh_counts["home_sot"] - fh_counts["away_sot"] >= 1
         and (signals["home_momentum_10"] or 0) > 0
     ):
@@ -331,13 +336,14 @@ def evaluate_rules(snapshot):
         and hg == ag
         and snapshot.first_half_xg_measured
         and fh_xg is not None
-        and fh_xg <= (1.10 if minute > 38 else 0.85 if minute >= 30 else 0.85)
+        and fh_xg <= (1.10 if minute > 38 else 0.85)
+        and fh_counts is not None
         and fh_counts["sot"] <= 2
         and abs(
             snapshot.first_half_home_xg
             - snapshot.first_half_away_xg
         ) <= 0.35
-        and not snapshot.red_card
+        and snapshot.red_card is False
         and signals["home_momentum_15"] is not None
         and signals["away_momentum_15"] is not None
         and abs(
@@ -356,9 +362,10 @@ def evaluate_rules(snapshot):
         and snapshot.first_half_home_xg is not None
         and snapshot.first_half_away_xg is not None
         and snapshot.first_half_away_xg
-            - snapshot.first_half_home_xg >= (
-                0.50 if minute >= 30 and hg == ag else 0.35
-            )
+        - snapshot.first_half_home_xg >= (
+            0.50 if minute >= 30 and hg == ag else 0.35
+        )
+        and fh_counts is not None
         and fh_counts["away_sot"] - fh_counts["home_sot"] >= 1
         and (signals["away_momentum_10"] or 0) > 0
     ):
