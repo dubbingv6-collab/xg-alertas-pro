@@ -1,0 +1,46 @@
+name: Backtest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - run: pip install -r requirements.txt
+
+      - name: Alarm geçmişini yükle
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: xg-alert-state-none
+          restore-keys: |
+            xg-alert-state-
+
+      - name: Backtest çalıştır
+        env:
+          BSD_API_TOKEN: ${{ secrets.BSD_API_TOKEN }}
+        run: |
+          PYTHONPATH=src python -m xg_alerts.backtest --csv data/backtest.csv | tee backtest.txt
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat backtest.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backtest-sonuc
+          path: |
+            backtest.txt
+            data/backtest.csv
